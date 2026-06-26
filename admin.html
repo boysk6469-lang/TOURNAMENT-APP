@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard | Pro Max</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body { background-color: #0B0F17; color: #E5E7EB; font-family: 'Inter', sans-serif; }
+        .sidebar-item:hover { background: #131A26; border-right: 4px solid #4DA3FF; }
+        .sidebar-active { background: #131A26; border-right: 4px solid #4DA3FF; color: #4DA3FF; }
+        input, select, textarea { background: #131A26; border: 1px solid #1A2232; border-radius: 8px; padding: 10px; color: white; outline: none; }
+        input:focus { border-color: #4DA3FF; }
+    </style>
+</head>
+<body class="flex">
+
+    <!-- Sidebar -->
+    <aside class="w-64 h-screen sticky top-0 bg-[#0B0F17] border-r border-gray-800 p-4 hidden md:block">
+        <h1 class="text-xl font-black text-blue-500 mb-8 px-4">ADMIN PANEL</h1>
+        <nav class="space-y-2">
+            <div onclick="setSection('dashboard')" class="sidebar-item p-4 cursor-pointer flex items-center gap-3 rounded-lg transition-all" id="side-dashboard">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i> Dashboard
+            </div>
+            <div onclick="setSection('tournaments')" class="sidebar-item p-4 cursor-pointer flex items-center gap-3 rounded-lg transition-all" id="side-tournaments">
+                <i data-lucide="trophy" class="w-5 h-5"></i> Tournaments
+            </div>
+            <div onclick="setSection('wallets')" class="sidebar-item p-4 cursor-pointer flex items-center gap-3 rounded-lg transition-all" id="side-wallets">
+                <i data-lucide="wallet" class="w-5 h-5"></i> Wallet Requests
+            </div>
+            <div onclick="setSection('settings')" class="sidebar-item p-4 cursor-pointer flex items-center gap-3 rounded-lg transition-all" id="side-settings">
+                <i data-lucide="settings" class="w-5 h-5"></i> App Settings
+            </div>
+        </nav>
+    </aside>
+
+    <!-- Main -->
+    <main class="flex-1 p-8">
+        <header id="admin-header" class="mb-8 flex justify-between items-center">
+            <div>
+                <h2 id="section-title" class="text-3xl font-bold">Dashboard</h2>
+                <p class="text-gray-500">Realtime platform analytics</p>
+            </div>
+            <button onclick="location.reload()" class="bg-blue-500 p-3 rounded-lg"><i data-lucide="refresh-cw" class="w-5 h-5"></i></button>
+        </header>
+
+        <section id="content-area">
+            <!-- Analytics Cards -->
+            <div id="dashboard-view" class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div class="bg-[#131A26] p-6 rounded-2xl border border-gray-800">
+                    <p class="text-gray-400 text-sm">Total Users</p>
+                    <h3 id="stat-users" class="text-2xl font-bold">0</h3>
+                </div>
+                <div class="bg-[#131A26] p-6 rounded-2xl border border-gray-800">
+                    <p class="text-gray-400 text-sm">Revenue</p>
+                    <h3 id="stat-revenue" class="text-2xl font-bold">₹0</h3>
+                </div>
+            </div>
+
+            <!-- Tournament Management -->
+            <div id="tournament-view" class="hidden space-y-6">
+                <button onclick="openCreateTournament()" class="bg-green-600 px-6 py-3 rounded-xl font-bold">+ New Tournament</button>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="text-gray-500 border-b border-gray-800">
+                            <tr>
+                                <th class="p-4">Tournament</th>
+                                <th class="p-4">Entry</th>
+                                <th class="p-4">Status</th>
+                                <th class="p-4">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-tour-list"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Wallet Requests -->
+            <div id="wallet-view" class="hidden space-y-6">
+                <div id="deposit-list" class="space-y-4"></div>
+            </div>
+
+            <!-- App Settings -->
+            <div id="settings-view" class="hidden bg-[#131A26] p-8 rounded-2xl border border-gray-800 space-y-4 max-w-2xl">
+                <div class="flex flex-col gap-2">
+                    <label>App Name</label>
+                    <input id="set-appname" type="text">
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label>Admin UPI ID</label>
+                    <input id="set-upi" type="text">
+                </div>
+                <button onclick="saveSettings()" class="bg-blue-500 w-full py-4 rounded-xl font-bold mt-4">Update Platform</button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Use same Firebase Config as user.html
+        const firebaseConfig = { /* SAME AS USER.HTML */ };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        function setSection(section) {
+            document.querySelectorAll('#content-area > div').forEach(d => d.classList.add('hidden'));
+            document.getElementById(`${section}-view`).classList.remove('hidden');
+            document.querySelectorAll('.sidebar-item').forEach(s => s.classList.remove('sidebar-active'));
+            document.getElementById(`side-${section}`).classList.add('sidebar-active');
+            document.getElementById('section-title').innerText = section.charAt(0).toUpperCase() + section.slice(1);
+            if(section === 'wallets') loadDeposits();
+            if(section === 'tournaments') loadAdminTournaments();
+        }
+
+        // Admin Management Logic
+        function loadDeposits() {
+            const list = document.getElementById('deposit-list');
+            db.ref('depositRequests').on('value', snap => {
+                list.innerHTML = '';
+                snap.forEach(req => {
+                    const r = req.val();
+                    if(r.status === 'pending') {
+                        const div = document.createElement('div');
+                        div.className = "bg-[#131A26] p-6 rounded-2xl border border-gray-800 flex justify-between items-center";
+                        div.innerHTML = `
+                            <div>
+                                <p class="font-bold">${r.username} (₹${r.amount})</p>
+                                <p class="text-xs text-gray-500">TXN: ${r.txnId}</p>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="approveDeposit('${req.key}', '${r.uid}', ${r.amount})" class="bg-green-600 px-4 py-2 rounded-lg">Approve</button>
+                                <button onclick="rejectDeposit('${req.key}')" class="bg-red-600 px-4 py-2 rounded-lg">Reject</button>
+                            </div>
+                        `;
+                        list.appendChild(div);
+                    }
+                });
+            });
+        }
+
+        function approveDeposit(reqId, uid, amount) {
+            const walletRef = db.ref('wallets/' + uid + '/availableBalance');
+            walletRef.transaction(current => (current || 0) + amount, () => {
+                db.ref('depositRequests/' + reqId).update({ status: 'approved' });
+                db.ref('walletTransactions/' + uid).push({
+                    type: 'deposit',
+                    amount: amount,
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                });
+                db.ref('notifications/' + uid).push({
+                    title: 'Money Added',
+                    message: `₹${amount} has been added to your wallet.`,
+                    read: false,
+                    createdAt: firebase.database.ServerValue.TIMESTAMP
+                });
+                alert("Deposit Approved!");
+            });
+        }
+
+        function openCreateTournament() {
+            const title = prompt("Tournament Name:");
+            const prize = prompt("Prize Pool:");
+            const entry = prompt("Entry Fee:");
+            const banner = prompt("Banner URL:");
+            
+            if(title && prize && entry) {
+                db.ref('tournaments').push({
+                    title, prizePool: prize, entryFee: entry, banner,
+                    status: 'upcoming', createdAt: Date.now()
+                });
+            }
+        }
+
+        function saveSettings() {
+            db.ref('appSettings').update({
+                appName: document.getElementById('set-appname').value,
+                upiId: document.getElementById('set-upi').value
+            }).then(() => alert("Settings Updated!"));
+        }
+
+        lucide.createIcons();
+    </script>
+</body>
+</html>
